@@ -42,7 +42,7 @@ function invalidCredentials() {
   return new AppError(401, 'invalid_credentials', 'Email or password is incorrect.')
 }
 
-async function createAndSendVerificationToken(user) {
+async function createAndSendVerificationToken(user, { strict = false } = {}) {
   const { token, tokenHash } = createToken()
 
   await withTransaction(async (client) => {
@@ -59,8 +59,17 @@ async function createAndSendVerificationToken(user) {
 
   try {
     await sendVerificationEmail({ to: user.email, token })
+    return { sent: true }
   } catch (error) {
     console.error('Could not send verification email:', error.message)
+    if (strict) {
+      throw new AppError(
+        503,
+        'email_delivery_failed',
+        'We could not send the verification email right now. Please try again in a moment.',
+      )
+    }
+    return { sent: false }
   }
 }
 
@@ -136,7 +145,7 @@ export async function resendVerification(currentUser) {
     throw new AppError(400, 'already_verified', 'Your email address is already verified.')
   }
 
-  await createAndSendVerificationToken(currentUser)
+  await createAndSendVerificationToken(currentUser, { strict: true })
 
   return { message: 'Verification email sent. Please check your inbox.' }
 }

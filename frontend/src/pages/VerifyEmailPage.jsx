@@ -20,7 +20,22 @@ export function VerifyEmailPage() {
   useEffect(() => {
     let mounted = true
     async function run() {
-      if (!token) return
+      if (!token) {
+        if (!justRegistered && isAuthenticated) {
+          try {
+            const me = await refreshMe()
+            if (!mounted) return
+            if (me?.user?.email_verified) {
+              setStatus('success')
+              setMessage('Your email address is already verified.')
+            } else {
+              setStatus('idle')
+              setMessage('Your email is not verified yet. Resend the verification link below.')
+            }
+          } catch { /* ignore */ }
+        }
+        return
+      }
       try {
         const res = await verifyEmail(token)
         if (!mounted) return
@@ -38,7 +53,7 @@ export function VerifyEmailPage() {
     }
     run()
     return () => { mounted = false }
-  }, [token, isAuthenticated, refreshMe])
+  }, [token, isAuthenticated, refreshMe, justRegistered])
 
   async function handleResend() {
     setResendErr(''); setResendMsg(''); setResending(true)

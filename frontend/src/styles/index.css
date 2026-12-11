@@ -277,6 +277,16 @@ select.input { cursor: pointer; }
 .activities-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
 .detail-grid { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,.7fr); gap: 24px; align-items: start; }
 
+/* Chat */
+.chat-messages { max-height: 340px; overflow-y: auto; display: grid; gap: 10px; padding: 12px; border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface-alt); }
+.chat-message { justify-self: start; max-width: min(85%, 680px); }
+.chat-message-mine { justify-self: end; }
+.chat-bubble { padding: 10px 12px; border-radius: 14px; border: 1px solid var(--color-border); overflow-wrap: anywhere; word-break: break-word; }
+.chat-compose { display: flex; gap: 10px; margin-top: 12px; align-items: flex-end; }
+.chat-compose-input { flex: 1; min-width: 0; }
+.chat-compose-input .field { margin: 0; }
+.chat-compose-send { flex: 0 0 auto; min-width: 110px; }
+
 /* Responsive */
 @media (max-width: 1100px) {
   .feature-grid { grid-template-columns: repeat(2, 1fr); }
@@ -313,6 +323,9 @@ select.input { cursor: pointer; }
   .hero-media { min-height: 340px; }
   .btn { width: 100%; }
   .landing-cta-row .btn, .filter-actions .btn, .form-actions .btn, .auth-links .btn, .hero-actions .btn { width: auto; }
+  .chat-compose { flex-direction: column; align-items: stretch; }
+  .chat-compose-send { width: 100%; }
+  .chat-message { max-width: 100%; }
   .map-picker { height: 50vh; }
   .map-search-row { flex-direction: column; }
   .map-search-btn { width: 100%; }

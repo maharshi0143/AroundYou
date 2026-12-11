@@ -1,4 +1,4 @@
-import * as participationService from '../services/participation.service.js'
+﻿import * as participationService from '../services/participation.service.js'
 
 export async function join(req, res) {
   const result = await participationService.joinActivity(req.user.id, req.params.id)
@@ -44,5 +44,10 @@ export async function remove(req, res) {
     req.params.id,
     req.params.userId,
   )
+  res.json({ success: true, data: result })
+}
+
+export async function getMine(req, res) {
+  const result = await participationService.getMyParticipation(req.user.id, req.params.id)
   res.json({ success: true, data: result })
 }

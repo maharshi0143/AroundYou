@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef } from 'react'
+﻿import { useEffect, useRef, useState } from 'react'
 import { env } from '../../config/env.js'
 
 let scriptPromise = null
@@ -28,10 +28,12 @@ function loadTurnstile() {
 export function TurnstileField({ onToken, resetKey }) {
   const containerRef = useRef(null)
   const widgetIdRef = useRef(null)
+  const [status, setStatus] = useState('loading') // loading | ready | error
 
   useEffect(() => {
     if (!env.turnstileSiteKey) return
     let cancelled = false
+    setStatus('loading')
     loadTurnstile().then((turnstile) => {
       if (cancelled || !containerRef.current || !turnstile) return
       if (widgetIdRef.current !== null) {
@@ -42,12 +44,13 @@ export function TurnstileField({ onToken, resetKey }) {
       widgetIdRef.current = turnstile.render(containerRef.current, {
         sitekey: env.turnstileSiteKey,
         theme: 'light',
-        callback: (token) => onToken(token),
-        'expired-callback': () => onToken(''),
-        'error-callback': () => onToken(''),
+        callback: (token) => { setStatus('ready'); onToken(token) },
+        'expired-callback': () => { setStatus('ready'); onToken('') },
+        'error-callback': () => { setStatus('error'); onToken('') },
       })
+      setStatus('ready')
     }).catch(() => {
-      onToken('')
+      if (!cancelled) { setStatus('error'); onToken('') }
     })
     return () => {
       cancelled = true
@@ -61,5 +64,10 @@ export function TurnstileField({ onToken, resetKey }) {
 
   if (!env.turnstileSiteKey) return null
 
-  return <div ref={containerRef} className="turnstile-field" />
+  return (
+    <div>
+      <div ref={containerRef} className="turnstile-field" />
+      {status === 'error' && <p className="field-error" role="alert">Security check could not load. Check that this site domain is allowed in Cloudflare Turnstile and refresh.</p>}
+    </div>
+  )
 }

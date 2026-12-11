@@ -37,7 +37,11 @@ export function LoginPage() {
   const onSubmit = async (values) => {
     setServerError('')
     try {
-      await login({ email: values.email.trim().toLowerCase(), password: values.password })
+      const me = await login({ email: values.email.trim().toLowerCase(), password: values.password })
+      if (me?.user?.email_verified === false) {
+        nav('/verify-email', { replace: true, state: { email: me.user.email || values.email.trim().toLowerCase(), message: 'Please verify your email address. We can resend the verification link if you did not receive it.' } })
+        return
+      }
       nav(from, { replace: true })
     } catch (err) {
       const fields = err?.fields || {}

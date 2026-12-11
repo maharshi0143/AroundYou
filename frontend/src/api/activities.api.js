@@ -81,6 +81,11 @@ export async function getActivityLocation(id) {
   return unwrap(res)
 }
 
+export async function getMyParticipation(id) {
+  const res = await http.get(`/activities/${id}/participation/me`)
+  return unwrap(res)
+}
+
 export async function listCategories() {
   const res = await http.get('/categories')
   return unwrap(res)

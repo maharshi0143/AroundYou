@@ -1,4 +1,4 @@
-import { Router } from 'express'
+﻿import { Router } from 'express'
 import * as activityController from '../controllers/activity.controller.js'
 import * as participationController from '../controllers/participation.controller.js'
 import * as chatController from '../controllers/chat.controller.js'
@@ -104,6 +104,13 @@ activityRouter.post(
   authenticate,
   validateParams(idParamsSchema),
   participationController.leave,
+)
+
+activityRouter.get(
+  '/:id/participation/me',
+  authenticate,
+  validateParams(idParamsSchema),
+  participationController.getMine,
 )
 
 activityRouter.get(

@@ -1,4 +1,4 @@
-import { AppError } from '../utils/AppError.js'
+﻿import { AppError } from '../utils/AppError.js'
 import { withTransaction } from '../config/database.js'
 import * as activities from '../repositories/activity.repository.js'
 import * as participation from '../repositories/participation.repository.js'
@@ -264,4 +264,23 @@ export async function listRequests(userId, activityId) {
 
   const rows = await participation.findPendingRequests(activityId)
   return { requests: rows.map(toParticipantResponse) }
+}
+
+export async function getMyParticipation(userId, activityId) {
+  const activity = await activities.findActivityById(activityId)
+
+  if (!activity) {
+    throw activityNotFound()
+  }
+
+  if (activity.host_id === userId) {
+    return { activity_id: activityId, user_id: userId, status: 'host' }
+  }
+
+  const row = await participation.findParticipation(activityId, userId)
+  const status = row?.status && ['approved', 'pending', 'rejected', 'cancelled', 'removed'].includes(row.status)
+    ? row.status
+    : null
+
+  return { activity_id: activityId, user_id: userId, status }
 }

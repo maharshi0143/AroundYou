@@ -5,7 +5,7 @@ import { ArrowLeft, CalendarBlank, MapPin, Users, ShieldCheck, Clock, ChatCircle
 import {
   getActivity, joinActivity, leaveActivity, listParticipants, listRequests,
   approveRequest, rejectRequest, removeParticipant, cancelActivity, completeActivity, deleteActivity,
-  getActivityLocation, getMessages, deleteMessage as deleteMessageApi,
+  getActivityLocation, getMessages, deleteMessage as deleteMessageApi, getMyParticipation,
 } from '../api/activities.api.js'
 import { report, blockUser, unblockUser } from '../api/safety.api.js'
 import { useAuth } from '../app/auth.js'
@@ -38,6 +38,7 @@ export function ActivityDetailPage() {
   const accessToken = useAuthStore((s) => s.accessToken)
   const [actionError, setActionError] = useState('')
   const [actionMsg, setActionMsg] = useState('')
+  const [joinRefreshing, setJoinRefreshing] = useState(false)
   const cachedStatus = useJoinCacheStore((s) => (user?.id ? s.entries[`${user.id}:${id}`]?.status || null : null))
   const setJoinState = useJoinCacheStore((s) => s.setJoinState)
 
@@ -58,6 +59,33 @@ export function ActivityDetailPage() {
     if (participantsProbe.data?.participants) setJoinState(user.id, id, 'approved')
     else if (participantsProbe.isError && cachedStatus === 'approved') setJoinState(user.id, id, null)
   }, [user?.id, id, isHost, participantsProbe.data, participantsProbe.isError, cachedStatus, setJoinState])
+
+  const refreshJoinStatus = async () => {
+    if (!user?.id || !id || joinRefreshing) return
+    setJoinRefreshing(true)
+    try {
+      const res = await getMyParticipation(id)
+      const status = res?.status || null
+      if (status === 'approved' || status === 'pending') setJoinState(user.id, id, status)
+      else if (status === 'host') setJoinState(user.id, id, 'host')
+      else setJoinState(user.id, id, null)
+
+      await Promise.allSettled([
+        refetch(),
+        queryClient.invalidateQueries({ queryKey: ['activity', id, 'location'] }),
+        ...(status === 'approved' || status === 'host'
+          ? [queryClient.invalidateQueries({ queryKey: ['activity', id, 'participants'] })]
+          : []),
+      ])
+      setActionError('')
+      setActionMsg(status === 'approved' ? 'You are confirmed for this activity.' : status === 'pending' ? 'Your request is still pending host approval.' : 'Your join status is up to date.')
+    } catch (err) {
+      setActionMsg('')
+      setActionError(errMsg(err, 'Could not refresh your join status.'))
+    } finally {
+      setJoinRefreshing(false)
+    }
+  }
 
   const joinStatus = isHost ? 'host' : (cachedStatus || null)
   const isApproved = joinStatus === 'approved'
@@ -359,14 +387,14 @@ export function ActivityDetailPage() {
                   <div style={{ marginTop: 16 }}>
                     {chatLoading && <p style={{ color: 'var(--color-ink-muted)' }}>Loading messages...</p>}
                     {chatError && <p className="field-error" role="alert">{chatError}</p>}
-                    <div style={{ maxHeight: 340, overflowY: 'auto', display: 'grid', gap: 10, padding: 12, border: '1px solid var(--color-border)', borderRadius: 14, background: 'var(--color-surface-alt)' }}>
+                    <div className="chat-messages">
                       {chatMessages.length === 0 && !chatLoading && <p style={{ color: 'var(--color-ink-muted)', margin: 0 }}>No messages yet. Say hi.</p>}
                       {chatMessages.map((m) => {
                         const mine = m.sender?.id === user?.id
                         return (
-                          <div key={m.id} style={{ justifySelf: mine ? 'end' : 'start', maxWidth: '85%' }}>
+                          <div key={m.id} className={mine ? 'chat-message chat-message-mine' : 'chat-message'}>
                             <div style={{ fontSize: '.78rem', color: 'var(--color-ink-muted)', marginBottom: 4 }}>{m.sender?.full_name || 'User'}{mine ? ' (you)' : ''}</div>
-                            <div style={{ padding: '10px 12px', borderRadius: 14, background: mine ? 'var(--color-primary-soft)' : '#fff', border: '1px solid var(--color-border)' }}>
+                            <div className="chat-bubble" style={{ background: mine ? 'var(--color-primary-soft)' : '#fff' }}>
                               <div style={{ whiteSpace: 'pre-wrap', color: m.is_deleted ? 'var(--color-ink-muted)' : 'var(--color-ink)', fontStyle: m.is_deleted ? 'italic' : 'normal' }}>{m.is_deleted ? 'Message deleted' : m.message}</div>
                             </div>
                             {mine && !m.is_deleted && <button type="button" className="btn btn-ghost" style={{ padding: '4px 0', fontSize: '.78rem' }} onClick={() => onDeleteMessage(m.id)}>Delete</button>}
@@ -374,9 +402,9 @@ export function ActivityDetailPage() {
                         )
                       })}
                     </div>
-                    <form onSubmit={sendChatMessage} style={{ display: 'flex', gap: 10, marginTop: 12, alignItems: 'flex-end' }}>
-                      <div style={{ flex: 1 }}><Textarea label="Message" rows={2} value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="Write a message..." /></div>
-                      <Button type="submit" disabled={chatSending || !chatInput.trim()}>{chatSending ? 'Sending...' : 'Send'}</Button>
+                    <form onSubmit={sendChatMessage} className="chat-compose">
+                      <div className="chat-compose-input"><Textarea label="Message" rows={2} value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="Write a message..." /></div>
+                      <Button type="submit" className="chat-compose-send" disabled={chatSending || !chatInput.trim()}>{chatSending ? 'Sending...' : 'Send'}</Button>
                     </form>
                   </div>
                 )}
@@ -443,7 +471,7 @@ export function ActivityDetailPage() {
                 <div style={{ display: 'grid', gap: 10 }}>
                   {canJoin && <Button onClick={() => { setActionMsg(''); setActionError(''); joinMutation.mutate(); }} disabled={joinMutation.isPending || isFull || activity.status !== 'published'} style={{ width: '100%' }}>{joinMutation.isPending ? 'Sending...' : activity.joining_method === 'host_approval' ? 'Request to join' : 'Join activity'}</Button>}
                   {canLeave && <Button variant="secondary" onClick={() => { setActionMsg(''); setActionError(''); leaveMutation.mutate(); }} disabled={leaveMutation.isPending} style={{ width: '100%' }}>{leaveMutation.isPending ? 'Leaving...' : joinStatus === 'pending' ? 'Cancel request' : 'Leave activity'}</Button>}
-                  <button onClick={() => refetch()} className="btn btn-ghost" type="button">Refresh status</button>
+                  <button onClick={() => { setActionError(''); setActionMsg(''); refreshJoinStatus(); }} className="btn btn-ghost" type="button" disabled={joinRefreshing}>{joinRefreshing ? 'Refreshing...' : 'Refresh status'}</button>
                 </div>
               )}
               <p style={{ margin: '14px 0 0', color: 'var(--color-ink-muted)', fontSize: '.82rem', lineHeight: 1.6 }}>Join status is confirmed by the server. If you already requested/joined, we&apos;ll show the latest response.</p>
