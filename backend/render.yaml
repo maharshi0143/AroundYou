@@ -1,0 +1,38 @@
+﻿services:
+  - type: web
+    name: around-you-backend
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: BCRYPT_ROUNDS
+        value: "12"
+      - key: EMAIL_PROVIDER
+        value: resend
+      - key: EMAIL_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: TURNSTILE_ENABLED
+        value: "false"
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
+      - key: TURNSTILE_VERIFY_URL
+        value: https://challenges.cloudflare.com/turnstile/v0/siteverify
+      - key: SENTRY_DSN
+        sync: false

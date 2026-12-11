@@ -1,0 +1,51 @@
+{
+  "name": "around-you-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Around You backend API",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "pretest": "node src/scripts/reset-test-db.js",
+    "test": "node --test \"tests/**/*.test.js\"",
+    "pretest:coverage": "node src/scripts/reset-test-db.js",
+    "test:coverage": "node --test --experimental-test-coverage \"tests/**/*.test.js\"",
+    "test:db:reset": "node src/scripts/reset-test-db.js",
+    "check": "node src/scripts/check-syntax.js",
+    "lint": "eslint .",
+    "verify": "npm run check && npm run lint && npm test",
+    "migrate": "node src/migrations/run.js",
+    "migrate:status": "node src/migrations/run.js status",
+    "admin:make": "node src/scripts/make-admin.js",
+    "tokens:cleanup": "node src/scripts/cleanup-tokens.js"
+  },
+  "dependencies": {
+    "@sentry/node": "^10.78.0",
+    "bcrypt": "^6.0.0",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.23.1",
+    "socket.io": "^4.8.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "socket.io-client": "^4.8.4",
+    "supertest": "^7.3.2"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
+  }
+}
