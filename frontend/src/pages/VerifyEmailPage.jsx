@@ -11,8 +11,9 @@ export function VerifyEmailPage() {
   const email = location.state?.email || ''
   const justRegistered = Boolean(location.state?.justRegistered)
   const { isAuthenticated, refreshMe } = useAuth()
+  const initialMessage = location.state?.message || (justRegistered ? `We sent a verification link to ${email || 'your email address'}.` : 'Open the verification link from your email to confirm your account.')
   const [status, setStatus] = useState(token ? 'loading' : (justRegistered ? 'check_email' : 'idle'))
-  const [message, setMessage] = useState(token ? '' : (justRegistered ? `We sent a verification link to ${email || 'your email address'}.` : 'Open the verification link from your email to confirm your account.'))
+  const [message, setMessage] = useState(token ? '' : initialMessage)
   const [resendMsg, setResendMsg] = useState('')
   const [resendErr, setResendErr] = useState('')
   const [resending, setResending] = useState(false)

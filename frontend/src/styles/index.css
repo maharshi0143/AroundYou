@@ -286,6 +286,7 @@ select.input { cursor: pointer; }
 .chat-compose-input { flex: 1; min-width: 0; }
 .chat-compose-input .field { margin: 0; }
 .chat-compose-send { flex: 0 0 auto; min-width: 110px; }
+.chat-header { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
 
 /* Responsive */
 @media (max-width: 1100px) {

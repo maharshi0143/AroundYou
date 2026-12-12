@@ -64,8 +64,24 @@ export function ActivityDetailPage() {
     if (!user?.id || !id || joinRefreshing) return
     setJoinRefreshing(true)
     try {
-      const res = await getMyParticipation(id)
-      const status = res?.status || null
+      let status = null
+      try {
+        const res = await getMyParticipation(id)
+        status = res?.status || null
+      } catch (err) {
+        // Fallback for older backends without /participation/me.
+        if (err?.status === 404) {
+          const probe = await queryClient.fetchQuery({
+            queryKey: ['activity', id, 'participants-probe', user.id],
+            queryFn: () => listParticipants(id),
+          }).catch((e) => ({ __error: e }))
+          if (probe?.__error) status = null
+          else if (probe?.participants) status = 'approved'
+        } else {
+          throw err
+        }
+      }
+
       if (status === 'approved' || status === 'pending') setJoinState(user.id, id, status)
       else if (status === 'host') setJoinState(user.id, id, 'host')
       else setJoinState(user.id, id, null)
@@ -73,6 +89,7 @@ export function ActivityDetailPage() {
       await Promise.allSettled([
         refetch(),
         queryClient.invalidateQueries({ queryKey: ['activity', id, 'location'] }),
+        queryClient.invalidateQueries({ queryKey: ['activity', id, 'participants-probe', user.id] }),
         ...(status === 'approved' || status === 'host'
           ? [queryClient.invalidateQueries({ queryKey: ['activity', id, 'participants'] })]
           : []),
