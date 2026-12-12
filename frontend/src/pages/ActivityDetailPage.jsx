@@ -136,19 +136,21 @@ export function ActivityDetailPage() {
   }
 
   async function refreshLocation() {
-    if (!canCheckLocation) return
+    if (!canCheckLocation) return null
     setActionError('')
     setActionMsg('')
-    const result = await locationQuery.refetch()
-    if (result.error) {
-      const err = result.error
+    try {
+      const data = await getActivityLocation(id)
+      queryClient.setQueryData(['activity', id, 'location'], data)
+      setActionMsg('Exact location loaded.')
+      document.getElementById('exact-location')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      return data?.location || null
+    } catch (err) {
       if (err?.code === 'blocked') setActionError(err.message || 'You cannot access this activity because a block exists between you and the host.')
-      else setActionError(errMsg(err, 'Could not load the exact location.'))
+      else if (err?.code === 'location_forbidden') setActionError(err.message || 'Only the host and approved participants can see the exact location. Refresh your join status and try again.')
+      else setActionError(err?.message || errMsg(err, 'Could not load the exact location.'))
       return null
     }
-    setActionMsg('Exact location loaded.')
-    document.getElementById('exact-location')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    return result?.data?.location || null
   }
 
   async function openNavigation() {
@@ -156,33 +158,46 @@ export function ActivityDetailPage() {
     setActionError('')
     setActionMsg('')
 
-    // Fast path: location already loaded — open synchronously to avoid popup blockers / blank tabs.
-    if (exact) {
-      const url = buildDirectionsUrl(exact)
-      const opened = window.open(url, '_blank', 'noopener,noreferrer')
-      if (!opened) window.location.assign(url)
-      setActionMsg('Opening Google Maps directions to the destination. Maps will use your current location for navigation.')
-      return
+    const loadDestination = async () => {
+      const data = await getActivityLocation(id)
+      if (data) queryClient.setQueryData(['activity', id, 'location'], data)
+      return data?.location || null
     }
 
-    setNavLoading(true)
     try {
-      const result = await locationQuery.refetch()
-      const dest = result?.data?.location || null
-      const err = result?.error
-      if (err || !dest) {
-        if (err?.code === 'blocked') setActionError(err.message || 'You cannot access this activity because a block exists between you and the host.')
-        else setActionError(errMsg(err, 'Could not load the exact location for navigation.'))
+      let dest = exact
+      if (!dest) {
+        setNavLoading(true)
+        try {
+          dest = await loadDestination()
+        } catch (err) {
+          // Join status can be stale; refresh once then retry for permission errors.
+          if (err?.code === 'location_forbidden') {
+            await refreshJoinStatus()
+            dest = await loadDestination()
+          } else {
+            throw err
+          }
+        }
+      }
+
+      if (!dest?.latitude || !dest?.longitude) {
+        setActionError('Exact location is not available for this activity yet.')
         return
       }
+
       const url = buildDirectionsUrl(dest)
-      // After await a popup may be blocked; same-tab navigation is a reliable fallback.
       const opened = window.open(url, '_blank', 'noopener,noreferrer')
       if (!opened) window.location.assign(url)
+
       setActionMsg('Opening Google Maps directions to the destination. Maps will use your current location for navigation.')
       document.getElementById('exact-location')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     } catch (err) {
-      setActionError(errMsg(err, 'Could not open navigation.'))
+      if (err?.code === 'blocked') setActionError(err?.message || 'You cannot access this activity because a block exists between you and the host.')
+      else if (err?.code === 'location_forbidden') setActionError(err?.message || 'Only the host and approved participants can see the exact location. Refresh your join status and try again.')
+      else if (err?.code === 'not_found') setActionError(err?.message || 'Location was not found for this activity.')
+      else if (err?.code === 'network_error' || err?.status === 0) setActionError('Cannot reach the server. Please check your connection and try again.')
+      else setActionError(err?.message || `Could not load the exact location for navigation${err?.code ? ` (${err.code})` : ''}.`)
     } finally {
       setNavLoading(false)
     }
