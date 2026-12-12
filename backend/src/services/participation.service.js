@@ -60,7 +60,7 @@ export async function joinActivity(userId, activityId) {
 
   const blocked = await participation.areUsersBlocked(userId, activity.host_id)
   if (blocked) {
-    throw new AppError(403, 'blocked', 'You cannot join this activity.')
+    throw new AppError(403, 'blocked', 'You cannot join this activity because a block exists between you and the host.')
   }
 
   const existing = await participation.findParticipation(activityId, userId)

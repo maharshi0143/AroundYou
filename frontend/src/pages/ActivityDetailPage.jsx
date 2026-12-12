@@ -108,9 +108,36 @@ export function ActivityDetailPage() {
   const isApproved = joinStatus === 'approved'
   const canSeeExactLocation = Boolean(isAuthenticated && (isHost || isApproved))
 
-  const locationQuery = useQuery({ queryKey: ['activity', id, 'location'], queryFn: () => getActivityLocation(id), enabled: Boolean(canSeeExactLocation && id), retry: false })
+  const locationQuery = useQuery({
+    queryKey: ['activity', id, 'location'],
+    queryFn: () => getActivityLocation(id),
+    enabled: Boolean(canSeeExactLocation && id),
+    retry: false,
+    staleTime: 60_000,
+  })
+  const exact = locationQuery.data?.location || null
+  const locationBlocked = locationQuery.error?.code === 'blocked'
+  const locationError = !locationBlocked && locationQuery.isError
+    ? (errMsg(locationQuery.error, 'Could not load the exact location.'))
+    : ''
+  const canCheckLocation = Boolean(isAuthenticated && canSeeExactLocation && !locationBlocked)
   const participantsQuery = useQuery({ queryKey: ['activity', id, 'participants'], queryFn: () => listParticipants(id), enabled: Boolean(isAuthenticated && (isHost || isApproved) && id), retry: false })
   const requestsQuery = useQuery({ queryKey: ['activity', id, 'requests'], queryFn: () => listRequests(id), enabled: Boolean(isAuthenticated && isHost && activity?.joining_method === 'host_approval' && id), retry: false })
+
+  async function checkLocation() {
+    if (!canCheckLocation) return
+    setActionError('')
+    setActionMsg('')
+    const result = await locationQuery.refetch()
+    if (result.error) {
+      const err = result.error
+      if (err?.code === 'blocked') setActionError(err.message || 'You cannot access this activity because a block exists between you and the host.')
+      else setActionError(errMsg(err, 'Could not load the exact location.'))
+      return
+    }
+    setActionMsg('Exact location loaded.')
+    document.getElementById('exact-location')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
 
   const invalidateActivity = () => {
     queryClient.invalidateQueries({ queryKey: ['activity', id] })
@@ -135,8 +162,9 @@ export function ActivityDetailPage() {
         if (err.code === 'already_joined') setJoinState(user.id, id, 'approved')
         if (err.code === 'request_pending') setJoinState(user.id, id, 'pending')
       }
-      const friendly = { already_joined: 'You have already joined this activity.', request_pending: 'Your request is pending host approval.', activity_full: 'This activity is full.', blocked: 'You cannot join this activity.', host_cannot_join: 'You are hosting this activity.', activity_not_open: 'This activity is not open for joining.', activity_started: 'This activity has already started.', email_not_verified: 'Please verify your email before joining activities.' }
-      setActionError(friendly[err.code] || errMsg(err, 'Could not join activity.'))
+      const friendly = { already_joined: 'You have already joined this activity.', request_pending: 'Your request is pending host approval.', activity_full: 'This activity is full.', host_cannot_join: 'You are hosting this activity.', activity_not_open: 'This activity is not open for joining.', activity_started: 'This activity has already started.', email_not_verified: 'Please verify your email before joining activities.' }
+      if (err?.code === 'blocked') setActionError(err?.message || 'You cannot join this activity because a block exists between you and the host.')
+      else setActionError(friendly[err.code] || errMsg(err, 'Could not join activity.'))
     },
   })
 
@@ -168,14 +196,19 @@ export function ActivityDetailPage() {
   const [chatError, setChatError] = useState('')
   const [chatLoading, setChatLoading] = useState(false)
   const [chatSending, setChatSending] = useState(false)
+  const [chatBlocked, setChatBlocked] = useState(false)
 
   useEffect(() => {
     if (!chatOpen || !canChat || !id) return
     let mounted = true
-    Promise.resolve().then(() => { if (mounted) { setChatLoading(true); setChatError('') } })
+    Promise.resolve().then(() => { if (mounted) { setChatLoading(true); setChatError(''); setChatBlocked(false) } })
     getMessages(id, { limit: 50 })
       .then((res) => { if (mounted) setChatMessages((res?.messages || []).slice().reverse()) })
-      .catch((err) => { if (mounted) setChatError(errMsg(err, 'Could not load messages.')) })
+      .catch((err) => {
+        if (!mounted) return
+        if (err?.code === 'blocked') { setChatBlocked(true); setChatError(err.message || 'You cannot use this chat because a block exists between you and the host.') }
+        else setChatError(errMsg(err, 'Could not load messages.'))
+      })
       .finally(() => { if (mounted) setChatLoading(false) })
     return () => { mounted = false }
   }, [chatOpen, canChat, id])
@@ -246,7 +279,6 @@ export function ActivityDetailPage() {
   const canLeave = !isHost && (joinStatus === 'approved' || joinStatus === 'pending')
   const requests = requestsQuery.data?.requests || []
   const participants = participantsQuery.data?.participants || []
-  const exact = locationQuery.data?.location
   const mapHref = exact ? `https://www.openstreetmap.org/?mlat=${exact.latitude}&mlon=${exact.longitude}#map=18/${exact.latitude}/${exact.longitude}` : null
   const directionsHref = exact ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${exact.latitude},${exact.longitude}`)}` : null
 
@@ -294,23 +326,36 @@ export function ActivityDetailPage() {
                     <div style={{ fontWeight: 700 }}>Where</div>
                     <div style={{ color: 'var(--color-ink-muted)' }}>{activity.location?.place_name ? `${activity.location.place_name}, ` : ''}{activity.city}</div>
                     {!canSeeExactLocation && <div style={{ fontSize: '.88rem', color: 'var(--color-ink-muted)', marginTop: 4 }}>Exact location is shared after you are approved/joined.</div>}
-                    {canSeeExactLocation && exact && (
-                      <div style={{ marginTop: 10, padding: 14, borderRadius: 12, background: 'var(--color-surface-alt)', color: 'var(--color-ink)', border: '1px solid var(--color-border)' }}>
-                        <div style={{ fontWeight: 700, marginBottom: 4 }}>Exact location (visible to you)</div>
-                        <div>{exact.place_name}</div>
-                        <div style={{ color: 'var(--color-ink-muted)' }}>{exact.address}</div>
-                        {exact.location_instructions && <div style={{ marginTop: 6, color: 'var(--color-ink-muted)' }}><strong>Instructions:</strong> {exact.location_instructions}</div>}
-                        <div style={{ marginTop: 10, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                          {directionsHref && <a href={directionsHref} target="_blank" rel="noreferrer" className="btn btn-primary btn-sm"><NavigationArrow size={15} weight="fill" /> Get directions</a>}
-                          {mapHref && <a href={mapHref} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm"><ArrowSquareOut size={15} /> Open in map</a>}
-                          <span style={{ fontSize: '.82rem', color: 'var(--color-ink-muted)' }}>{Number(exact.latitude).toFixed(5)}, {Number(exact.longitude).toFixed(5)}</span>
-                        </div>
-                      </div>
-                    )}
-                    {canSeeExactLocation && locationQuery.isError && (
-                      <div className="field-error" style={{ marginTop: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <span>Could not load the exact location.</span>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => locationQuery.refetch()}>Retry</button>
+                    {canSeeExactLocation && (
+                      <div id="exact-location" style={{ marginTop: 10 }}>
+                        {locationQuery.isLoading && <p style={{ color: 'var(--color-ink-muted)', margin: 0 }}>Loading exact location...</p>}
+                        {!locationQuery.isLoading && !exact && !locationBlocked && !locationError && (
+                          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <span style={{ color: 'var(--color-ink-muted)', fontSize: '.9rem' }}>Exact location is available to you.</span>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={checkLocation} disabled={locationQuery.isFetching}>{locationQuery.isFetching ? 'Checking...' : 'Check location'}</button>
+                          </div>
+                        )}
+                        {exact && (
+                          <div style={{ padding: 14, borderRadius: 12, background: 'var(--color-surface-alt)', color: 'var(--color-ink)', border: '1px solid var(--color-border)' }}>
+                            <div style={{ fontWeight: 700, marginBottom: 4 }}>Exact location (visible to you)</div>
+                            <div>{exact.place_name}</div>
+                            <div style={{ color: 'var(--color-ink-muted)' }}>{exact.address}</div>
+                            {exact.location_instructions && <div style={{ marginTop: 6, color: 'var(--color-ink-muted)' }}><strong>Instructions:</strong> {exact.location_instructions}</div>}
+                            <div style={{ marginTop: 10, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                              {directionsHref && <a href={directionsHref} target="_blank" rel="noreferrer" className="btn btn-primary btn-sm"><NavigationArrow size={15} weight="fill" /> Get directions</a>}
+                              {mapHref && <a href={mapHref} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm"><ArrowSquareOut size={15} /> Open in map</a>}
+                              <button type="button" className="btn btn-secondary btn-sm" onClick={checkLocation} disabled={locationQuery.isFetching}>{locationQuery.isFetching ? 'Refreshing...' : 'Refresh location'}</button>
+                              <span style={{ fontSize: '.82rem', color: 'var(--color-ink-muted)' }}>{Number(exact.latitude).toFixed(5)}, {Number(exact.longitude).toFixed(5)}</span>
+                            </div>
+                          </div>
+                        )}
+                        {locationBlocked && <p className="field-error" role="alert" style={{ margin: 0 }}>You cannot access this location because a block exists between you and the host.</p>}
+                        {locationError && (
+                          <div className="field-error" style={{ marginTop: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <span>{locationError}</span>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={checkLocation} disabled={locationQuery.isFetching}>{locationQuery.isFetching ? 'Checking...' : 'Retry'}</button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -419,10 +464,12 @@ export function ActivityDetailPage() {
                         )
                       })}
                     </div>
-                    <form onSubmit={sendChatMessage} className="chat-compose">
-                      <div className="chat-compose-input"><Textarea label="Message" rows={2} value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="Write a message..." /></div>
-                      <Button type="submit" className="chat-compose-send" disabled={chatSending || !chatInput.trim()}>{chatSending ? 'Sending...' : 'Send'}</Button>
-                    </form>
+                    {!chatBlocked && (
+                      <form onSubmit={sendChatMessage} className="chat-compose">
+                        <div className="chat-compose-input"><Textarea label="Message" rows={2} value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="Write a message..." /></div>
+                        <Button type="submit" className="chat-compose-send" disabled={chatSending || !chatInput.trim()}>{chatSending ? 'Sending...' : 'Send'}</Button>
+                      </form>
+                    )}
                   </div>
                 )}
               </Card>
@@ -488,6 +535,7 @@ export function ActivityDetailPage() {
                 <div style={{ display: 'grid', gap: 10 }}>
                   {canJoin && <Button onClick={() => { setActionMsg(''); setActionError(''); joinMutation.mutate(); }} disabled={joinMutation.isPending || isFull || activity.status !== 'published'} style={{ width: '100%' }}>{joinMutation.isPending ? 'Sending...' : activity.joining_method === 'host_approval' ? 'Request to join' : 'Join activity'}</Button>}
                   {canLeave && <Button variant="secondary" onClick={() => { setActionMsg(''); setActionError(''); leaveMutation.mutate(); }} disabled={leaveMutation.isPending} style={{ width: '100%' }}>{leaveMutation.isPending ? 'Leaving...' : joinStatus === 'pending' ? 'Cancel request' : 'Leave activity'}</Button>}
+                  {canCheckLocation && <button onClick={checkLocation} className="btn btn-secondary" type="button" disabled={locationQuery.isFetching} style={{ width: '100%' }}>{locationQuery.isFetching ? 'Checking location...' : exact ? 'Refresh location' : 'Check location'}</button>}
                   <button onClick={() => { setActionError(''); setActionMsg(''); refreshJoinStatus(); }} className="btn btn-ghost" type="button" disabled={joinRefreshing}>{joinRefreshing ? 'Refreshing...' : 'Refresh status'}</button>
                 </div>
               )}

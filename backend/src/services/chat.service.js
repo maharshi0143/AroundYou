@@ -60,7 +60,7 @@ export async function ensureChatMember(userId, activityId) {
 
   const blocked = await participation.areUsersBlocked(userId, activity.host_id)
   if (blocked) {
-    throw new AppError(403, 'blocked', 'You cannot use this chat.')
+    throw new AppError(403, 'blocked', 'You cannot use this chat because a block exists between you and the host.')
   }
 
   if (activity.host_id === userId) {

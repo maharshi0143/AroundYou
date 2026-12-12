@@ -2,6 +2,7 @@ import { AppError } from '../utils/AppError.js'
 import { withTransaction } from '../config/database.js'
 import * as categories from '../repositories/category.repository.js'
 import * as activities from '../repositories/activity.repository.js'
+import * as participation from '../repositories/participation.repository.js'
 import { closeActivityChat } from '../realtime/socket.registry.js'
 
 const DEFAULT_TIMEZONE = 'Asia/Kolkata'
@@ -360,6 +361,15 @@ export async function getExactLocation(userId, activityId) {
   }
 
   if (activity.host_id !== userId) {
+    const blocked = await participation.areUsersBlocked(userId, activity.host_id)
+    if (blocked) {
+      throw new AppError(
+        403,
+        'blocked',
+        'You cannot access this activity because a block exists between you and the host.',
+      )
+    }
+
     const participantStatus = await activities.findParticipantStatus(activityId, userId)
 
     if (participantStatus !== 'approved') {
