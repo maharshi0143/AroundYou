@@ -141,15 +141,27 @@ export function ActivityDetailPage() {
   function getCurrentPosition() {
     return new Promise((resolve) => {
       if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(null)
-      navigator.geolocation.getCurrentPosition(
-        (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => resolve(null),
-        { enableHighAccuracy: true, timeout: 7000, maximumAge: 60000 },
-      )
+      let settled = false
+      const finish = (value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(value)
+      }
+      const timer = setTimeout(() => finish(null), 2500)
+      try {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => finish({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+          () => finish(null),
+          { enableHighAccuracy: true, timeout: 2500, maximumAge: 60000 },
+        )
+      } catch {
+        finish(null)
+      }
     })
   }
 
-  async function checkLocation() {
+  async function refreshLocation() {
     if (!canCheckLocation) return
     setActionError('')
     setActionMsg('')
@@ -158,10 +170,11 @@ export function ActivityDetailPage() {
       const err = result.error
       if (err?.code === 'blocked') setActionError(err.message || 'You cannot access this activity because a block exists between you and the host.')
       else setActionError(errMsg(err, 'Could not load the exact location.'))
-      return
+      return null
     }
     setActionMsg('Exact location loaded.')
     document.getElementById('exact-location')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    return result?.data?.location || null
   }
 
   async function openNavigation() {
@@ -169,27 +182,40 @@ export function ActivityDetailPage() {
     setActionError('')
     setActionMsg('')
     setNavLoading(true)
+
     const navWindow = window.open('about:blank', '_blank')
+    const closeNavWindow = () => { if (navWindow && !navWindow.closed) navWindow.close() }
+
     try {
-      const [origin, locResult] = await Promise.all([
-        getCurrentPosition(),
-        exact ? Promise.resolve({ data: { location: exact }, error: null }) : locationQuery.refetch(),
-      ])
-      const dest = locResult?.data?.location || exact
-      const err = locResult?.error
-      if (err || !dest) {
-        if (navWindow && !navWindow.closed) navWindow.close()
-        if (err?.code === 'blocked') setActionError(err.message || 'You cannot access this activity because a block exists between you and the host.')
-        else setActionError(errMsg(err, 'Could not load the exact location for navigation.'))
-        return
+      let dest = exact
+      if (!dest) {
+        const result = await locationQuery.refetch()
+        dest = result?.data?.location || null
+        const err = result?.error
+        if (err || !dest) {
+          closeNavWindow()
+          if (err?.code === 'blocked') setActionError(err.message || 'You cannot access this activity because a block exists between you and the host.')
+          else setActionError(errMsg(err, 'Could not load the exact location for navigation.'))
+          return
+        }
       }
+
+      const origin = await getCurrentPosition()
       const url = buildDirectionsUrl(dest, origin)
-      if (navWindow && !navWindow.closed) navWindow.location.href = url
-      else window.open(url, '_blank', 'noopener,noreferrer')
-      setActionMsg(origin ? 'Opening navigation from your current location...' : 'Opening navigation. Allow location access in Maps for turn-by-turn directions from your current location.')
+
+      if (navWindow && !navWindow.closed) {
+        navWindow.location.href = url
+      } else {
+        const opened = window.open(url, '_blank', 'noopener,noreferrer')
+        if (!opened) window.location.assign(url)
+      }
+
+      setActionMsg(origin
+        ? 'Opening navigation from your current location...'
+        : 'Opening directions to the destination. Allow location access in Maps for turn-by-turn directions from your current location.')
       document.getElementById('exact-location')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     } catch (err) {
-      if (navWindow && !navWindow.closed) navWindow.close()
+      closeNavWindow()
       setActionError(errMsg(err, 'Could not open navigation.'))
     } finally {
       setNavLoading(false)
@@ -390,7 +416,7 @@ export function ActivityDetailPage() {
                           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                             <span style={{ color: 'var(--color-ink-muted)', fontSize: '.9rem' }}>Exact location is available to you.</span>
                             <button type="button" className="btn btn-primary btn-sm" onClick={openNavigation} disabled={locationQuery.isFetching || navLoading}><NavigationArrow size={15} weight="fill" /> {navLoading ? 'Opening...' : 'Navigate'}</button>
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={checkLocation} disabled={locationQuery.isFetching || navLoading}>{locationQuery.isFetching ? 'Checking...' : 'Check location'}</button>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={refreshLocation} disabled={locationQuery.isFetching || navLoading}>{locationQuery.isFetching ? 'Checking...' : 'Load location details'}</button>
                           </div>
                         )}
                         {exact && (
@@ -403,7 +429,7 @@ export function ActivityDetailPage() {
                               <button type="button" className="btn btn-primary btn-sm" onClick={openNavigation} disabled={navLoading || locationQuery.isFetching}><NavigationArrow size={15} weight="fill" /> {navLoading ? 'Opening navigation...' : 'Navigate'}</button>
                               {directionsHref && <a href={directionsHref} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm"><ArrowSquareOut size={15} /> Open directions</a>}
                               {mapHref && <a href={mapHref} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm"><ArrowSquareOut size={15} /> Open in map</a>}
-                              <button type="button" className="btn btn-secondary btn-sm" onClick={checkLocation} disabled={locationQuery.isFetching || navLoading}>{locationQuery.isFetching ? 'Refreshing...' : 'Refresh location'}</button>
+                              <button type="button" className="btn btn-secondary btn-sm" onClick={refreshLocation} disabled={locationQuery.isFetching || navLoading}>{locationQuery.isFetching ? 'Refreshing...' : 'Refresh location'}</button>
                               <span style={{ fontSize: '.82rem', color: 'var(--color-ink-muted)' }}>{Number(exact.latitude).toFixed(5)}, {Number(exact.longitude).toFixed(5)}</span>
                             </div>
                           </div>
@@ -412,7 +438,7 @@ export function ActivityDetailPage() {
                         {locationError && (
                           <div className="field-error" style={{ marginTop: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                             <span>{locationError}</span>
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={checkLocation} disabled={locationQuery.isFetching}>{locationQuery.isFetching ? 'Checking...' : 'Retry'}</button>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={openNavigation} disabled={locationQuery.isFetching || navLoading}>{locationQuery.isFetching || navLoading ? 'Checking...' : 'Retry navigation'}</button>
                           </div>
                         )}
                       </div>
@@ -598,7 +624,11 @@ export function ActivityDetailPage() {
                   <button onClick={() => { setActionError(''); setActionMsg(''); refreshJoinStatus(); }} className="btn btn-ghost" type="button" disabled={joinRefreshing}>{joinRefreshing ? 'Refreshing...' : 'Refresh status'}</button>
                 </div>
               )}
-              <p style={{ margin: '14px 0 0', color: 'var(--color-ink-muted)', fontSize: '.82rem', lineHeight: 1.6 }}>Join status is confirmed by the server. If you already requested/joined, we&apos;ll show the latest response.</p>
+              {isAuthenticated && !isHost && (joinStatus === 'approved' || joinStatus === 'pending') && (
+                <p style={{ margin: '14px 0 0', color: 'var(--color-ink-muted)', fontSize: '.82rem', lineHeight: 1.6 }}>
+                  {joinStatus === 'approved' ? 'Your spot is confirmed. Use Navigate to open directions from your current location.' : 'Your request is pending host approval. Use Refresh status to check the latest response.'}
+                </p>
+              )}
             </Card>
           </div>
         </div>
