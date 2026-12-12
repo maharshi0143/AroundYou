@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://around-you-orpin.vercel.app/sitemap.xml
