@@ -125,40 +125,14 @@ export function ActivityDetailPage() {
   const participantsQuery = useQuery({ queryKey: ['activity', id, 'participants'], queryFn: () => listParticipants(id), enabled: Boolean(isAuthenticated && (isHost || isApproved) && id), retry: false })
   const requestsQuery = useQuery({ queryKey: ['activity', id, 'requests'], queryFn: () => listRequests(id), enabled: Boolean(isAuthenticated && isHost && activity?.joining_method === 'host_approval' && id), retry: false })
 
-  function buildDirectionsUrl(dest, origin) {
+  function buildDirectionsUrl(dest) {
     const params = new URLSearchParams({
       api: '1',
       destination: `${dest.latitude},${dest.longitude}`,
       travelmode: 'driving',
       dir_action: 'navigate',
     })
-    if (origin && Number.isFinite(origin.lat) && Number.isFinite(origin.lng)) {
-      params.set('origin', `${origin.lat},${origin.lng}`)
-    }
     return `https://www.google.com/maps/dir/?${params.toString()}`
-  }
-
-  function getCurrentPosition() {
-    return new Promise((resolve) => {
-      if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(null)
-      let settled = false
-      const finish = (value) => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        resolve(value)
-      }
-      const timer = setTimeout(() => finish(null), 2500)
-      try {
-        navigator.geolocation.getCurrentPosition(
-          (pos) => finish({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-          () => finish(null),
-          { enableHighAccuracy: true, timeout: 2500, maximumAge: 60000 },
-        )
-      } catch {
-        finish(null)
-      }
-    })
   }
 
   async function refreshLocation() {
@@ -181,41 +155,33 @@ export function ActivityDetailPage() {
     if (!canCheckLocation || navLoading) return
     setActionError('')
     setActionMsg('')
+
+    // Fast path: location already loaded — open synchronously to avoid popup blockers / blank tabs.
+    if (exact) {
+      const url = buildDirectionsUrl(exact)
+      const opened = window.open(url, '_blank', 'noopener,noreferrer')
+      if (!opened) window.location.assign(url)
+      setActionMsg('Opening Google Maps directions to the destination. Maps will use your current location for navigation.')
+      return
+    }
+
     setNavLoading(true)
-
-    const navWindow = window.open('about:blank', '_blank')
-    const closeNavWindow = () => { if (navWindow && !navWindow.closed) navWindow.close() }
-
     try {
-      let dest = exact
-      if (!dest) {
-        const result = await locationQuery.refetch()
-        dest = result?.data?.location || null
-        const err = result?.error
-        if (err || !dest) {
-          closeNavWindow()
-          if (err?.code === 'blocked') setActionError(err.message || 'You cannot access this activity because a block exists between you and the host.')
-          else setActionError(errMsg(err, 'Could not load the exact location for navigation.'))
-          return
-        }
+      const result = await locationQuery.refetch()
+      const dest = result?.data?.location || null
+      const err = result?.error
+      if (err || !dest) {
+        if (err?.code === 'blocked') setActionError(err.message || 'You cannot access this activity because a block exists between you and the host.')
+        else setActionError(errMsg(err, 'Could not load the exact location for navigation.'))
+        return
       }
-
-      const origin = await getCurrentPosition()
-      const url = buildDirectionsUrl(dest, origin)
-
-      if (navWindow && !navWindow.closed) {
-        navWindow.location.href = url
-      } else {
-        const opened = window.open(url, '_blank', 'noopener,noreferrer')
-        if (!opened) window.location.assign(url)
-      }
-
-      setActionMsg(origin
-        ? 'Opening navigation from your current location...'
-        : 'Opening directions to the destination. Allow location access in Maps for turn-by-turn directions from your current location.')
+      const url = buildDirectionsUrl(dest)
+      // After await a popup may be blocked; same-tab navigation is a reliable fallback.
+      const opened = window.open(url, '_blank', 'noopener,noreferrer')
+      if (!opened) window.location.assign(url)
+      setActionMsg('Opening Google Maps directions to the destination. Maps will use your current location for navigation.')
       document.getElementById('exact-location')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     } catch (err) {
-      closeNavWindow()
       setActionError(errMsg(err, 'Could not open navigation.'))
     } finally {
       setNavLoading(false)
