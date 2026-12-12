@@ -121,8 +121,33 @@ export function ActivityDetailPage() {
     ? (errMsg(locationQuery.error, 'Could not load the exact location.'))
     : ''
   const canCheckLocation = Boolean(isAuthenticated && canSeeExactLocation && !locationBlocked)
+  const [navLoading, setNavLoading] = useState(false)
   const participantsQuery = useQuery({ queryKey: ['activity', id, 'participants'], queryFn: () => listParticipants(id), enabled: Boolean(isAuthenticated && (isHost || isApproved) && id), retry: false })
   const requestsQuery = useQuery({ queryKey: ['activity', id, 'requests'], queryFn: () => listRequests(id), enabled: Boolean(isAuthenticated && isHost && activity?.joining_method === 'host_approval' && id), retry: false })
+
+  function buildDirectionsUrl(dest, origin) {
+    const params = new URLSearchParams({
+      api: '1',
+      destination: `${dest.latitude},${dest.longitude}`,
+      travelmode: 'driving',
+      dir_action: 'navigate',
+    })
+    if (origin && Number.isFinite(origin.lat) && Number.isFinite(origin.lng)) {
+      params.set('origin', `${origin.lat},${origin.lng}`)
+    }
+    return `https://www.google.com/maps/dir/?${params.toString()}`
+  }
+
+  function getCurrentPosition() {
+    return new Promise((resolve) => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(null)
+      navigator.geolocation.getCurrentPosition(
+        (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        () => resolve(null),
+        { enableHighAccuracy: true, timeout: 7000, maximumAge: 60000 },
+      )
+    })
+  }
 
   async function checkLocation() {
     if (!canCheckLocation) return
@@ -137,6 +162,38 @@ export function ActivityDetailPage() {
     }
     setActionMsg('Exact location loaded.')
     document.getElementById('exact-location')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+
+  async function openNavigation() {
+    if (!canCheckLocation || navLoading) return
+    setActionError('')
+    setActionMsg('')
+    setNavLoading(true)
+    const navWindow = window.open('about:blank', '_blank')
+    try {
+      const [origin, locResult] = await Promise.all([
+        getCurrentPosition(),
+        exact ? Promise.resolve({ data: { location: exact }, error: null }) : locationQuery.refetch(),
+      ])
+      const dest = locResult?.data?.location || exact
+      const err = locResult?.error
+      if (err || !dest) {
+        if (navWindow && !navWindow.closed) navWindow.close()
+        if (err?.code === 'blocked') setActionError(err.message || 'You cannot access this activity because a block exists between you and the host.')
+        else setActionError(errMsg(err, 'Could not load the exact location for navigation.'))
+        return
+      }
+      const url = buildDirectionsUrl(dest, origin)
+      if (navWindow && !navWindow.closed) navWindow.location.href = url
+      else window.open(url, '_blank', 'noopener,noreferrer')
+      setActionMsg(origin ? 'Opening navigation from your current location...' : 'Opening navigation. Allow location access in Maps for turn-by-turn directions from your current location.')
+      document.getElementById('exact-location')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    } catch (err) {
+      if (navWindow && !navWindow.closed) navWindow.close()
+      setActionError(errMsg(err, 'Could not open navigation.'))
+    } finally {
+      setNavLoading(false)
+    }
   }
 
   const invalidateActivity = () => {
@@ -280,7 +337,7 @@ export function ActivityDetailPage() {
   const requests = requestsQuery.data?.requests || []
   const participants = participantsQuery.data?.participants || []
   const mapHref = exact ? `https://www.openstreetmap.org/?mlat=${exact.latitude}&mlon=${exact.longitude}#map=18/${exact.latitude}/${exact.longitude}` : null
-  const directionsHref = exact ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${exact.latitude},${exact.longitude}`)}` : null
+  const directionsHref = exact ? buildDirectionsUrl(exact) : null
 
   return (
     <div style={{ padding: '28px 0 72px' }}>
@@ -332,7 +389,8 @@ export function ActivityDetailPage() {
                         {!locationQuery.isLoading && !exact && !locationBlocked && !locationError && (
                           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                             <span style={{ color: 'var(--color-ink-muted)', fontSize: '.9rem' }}>Exact location is available to you.</span>
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={checkLocation} disabled={locationQuery.isFetching}>{locationQuery.isFetching ? 'Checking...' : 'Check location'}</button>
+                            <button type="button" className="btn btn-primary btn-sm" onClick={openNavigation} disabled={locationQuery.isFetching || navLoading}><NavigationArrow size={15} weight="fill" /> {navLoading ? 'Opening...' : 'Navigate'}</button>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={checkLocation} disabled={locationQuery.isFetching || navLoading}>{locationQuery.isFetching ? 'Checking...' : 'Check location'}</button>
                           </div>
                         )}
                         {exact && (
@@ -342,9 +400,10 @@ export function ActivityDetailPage() {
                             <div style={{ color: 'var(--color-ink-muted)' }}>{exact.address}</div>
                             {exact.location_instructions && <div style={{ marginTop: 6, color: 'var(--color-ink-muted)' }}><strong>Instructions:</strong> {exact.location_instructions}</div>}
                             <div style={{ marginTop: 10, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                              {directionsHref && <a href={directionsHref} target="_blank" rel="noreferrer" className="btn btn-primary btn-sm"><NavigationArrow size={15} weight="fill" /> Get directions</a>}
+                              <button type="button" className="btn btn-primary btn-sm" onClick={openNavigation} disabled={navLoading || locationQuery.isFetching}><NavigationArrow size={15} weight="fill" /> {navLoading ? 'Opening navigation...' : 'Navigate'}</button>
+                              {directionsHref && <a href={directionsHref} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm"><ArrowSquareOut size={15} /> Open directions</a>}
                               {mapHref && <a href={mapHref} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm"><ArrowSquareOut size={15} /> Open in map</a>}
-                              <button type="button" className="btn btn-secondary btn-sm" onClick={checkLocation} disabled={locationQuery.isFetching}>{locationQuery.isFetching ? 'Refreshing...' : 'Refresh location'}</button>
+                              <button type="button" className="btn btn-secondary btn-sm" onClick={checkLocation} disabled={locationQuery.isFetching || navLoading}>{locationQuery.isFetching ? 'Refreshing...' : 'Refresh location'}</button>
                               <span style={{ fontSize: '.82rem', color: 'var(--color-ink-muted)' }}>{Number(exact.latitude).toFixed(5)}, {Number(exact.longitude).toFixed(5)}</span>
                             </div>
                           </div>
@@ -535,7 +594,7 @@ export function ActivityDetailPage() {
                 <div style={{ display: 'grid', gap: 10 }}>
                   {canJoin && <Button onClick={() => { setActionMsg(''); setActionError(''); joinMutation.mutate(); }} disabled={joinMutation.isPending || isFull || activity.status !== 'published'} style={{ width: '100%' }}>{joinMutation.isPending ? 'Sending...' : activity.joining_method === 'host_approval' ? 'Request to join' : 'Join activity'}</Button>}
                   {canLeave && <Button variant="secondary" onClick={() => { setActionMsg(''); setActionError(''); leaveMutation.mutate(); }} disabled={leaveMutation.isPending} style={{ width: '100%' }}>{leaveMutation.isPending ? 'Leaving...' : joinStatus === 'pending' ? 'Cancel request' : 'Leave activity'}</Button>}
-                  {canCheckLocation && <button onClick={checkLocation} className="btn btn-secondary" type="button" disabled={locationQuery.isFetching} style={{ width: '100%' }}>{locationQuery.isFetching ? 'Checking location...' : exact ? 'Refresh location' : 'Check location'}</button>}
+                  {canCheckLocation && <button onClick={openNavigation} className="btn btn-secondary" type="button" disabled={locationQuery.isFetching || navLoading} style={{ width: '100%' }}><NavigationArrow size={16} weight="fill" /> {navLoading ? 'Opening navigation...' : exact ? 'Navigate to location' : 'Check location & navigate'}</button>}
                   <button onClick={() => { setActionError(''); setActionMsg(''); refreshJoinStatus(); }} className="btn btn-ghost" type="button" disabled={joinRefreshing}>{joinRefreshing ? 'Refreshing...' : 'Refresh status'}</button>
                 </div>
               )}
