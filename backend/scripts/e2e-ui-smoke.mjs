@@ -150,8 +150,8 @@ async function run() {
     '--window-size=1400,900',
     'about:blank',
   ], { stdio: ['ignore', 'pipe', 'pipe'] })
-  let browserErr = ''
-  browser.stderr.on('data', (d) => { browserErr += d.toString() })
+  let _browserErr = ''
+  browser.stderr.on('data', (d) => { _browserErr += d.toString() })
   await waitForPort(debugPort, '127.0.0.1', 30000)
   const version = await (await fetch(`http://127.0.0.1:${debugPort}/json/version`)).json()
   const wsUrl = version.webSocketDebuggerUrl
@@ -220,7 +220,7 @@ async function run() {
     await evalJs(`(()=>{ const el=document.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({block:'center'}); el.click(); return true })()`)
     await delay(300)
   }
-  async function clickText(text) {
+  async function _clickText(text) {
     const ok = await evalJs(`(()=>{ const els=[...document.querySelectorAll('button,a,[role="button"]')]; const el=els.find(e=>{ const t=(e.innerText||'').trim(); return t.toLowerCase()===${JSON.stringify(text.toLowerCase())} || t.includes(${JSON.stringify(text)}); }); if(!el) return false; el.scrollIntoView({block:'center'}); el.click(); return true })()`)
     if (!ok) throw new Error(`No element with text: ${text}`)
     await delay(400)
@@ -407,9 +407,9 @@ async function run() {
     if (hasChat) {
       const msg = `hello from host ${suffix}`
       await type('input[placeholder*="message" i], textarea[placeholder*="message" i]', msg)
-      const sent = await evalJs(`(()=>{ const btn=[...document.querySelectorAll('button')].find(b=>/^\s*send\s*$/i.test((b.innerText||'')) || (b.getAttribute('aria-label')||'').toLowerCase().includes('send')); if(btn){btn.click(); return true;} return false })()`)
+      const sent = await evalJs(`(()=>{ const btn=[...document.querySelectorAll('button')].find(b=>/^\\s*send\\s*$/i.test((b.innerText||'')) || (b.getAttribute('aria-label')||'').toLowerCase().includes('send')); if(btn){btn.click(); return true;} return false })()`)
       if (!sent) { await evalJs(`(()=>{ const el=document.querySelector('input[placeholder*="message" i], textarea[placeholder*="message" i]'); el?.form?.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})); return true })()`) }
-      await waitForText(msg, 10000).catch(()=>{})
+      await waitForText(msg, 10000).catch(() => { /* message may already be visible */ })
       const chatText = await bodyText()
       assert(chatText.includes(msg), 'Chat message visible in UI')
       await screenshot('host-chat')
@@ -440,7 +440,7 @@ async function run() {
 
   } catch (err) {
     fail('E2E flow crashed', err?.stack || String(err))
-    try { await screenshot('failure') } catch {}
+    try { await screenshot('failure') } catch { /* best-effort screenshot */ }
   } finally {
     const passed = results.filter(r => r.ok).length
     const failed = results.filter(r => !r.ok).length
@@ -448,11 +448,11 @@ async function run() {
     for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'} ${r.name}${r.detail ? ` - ${r.detail}` : ''}`)
     console.log(`Totals: ${passed} passed, ${failed} failed`)
 
-    try { ws.close() } catch {}
-    try { browser.kill('SIGKILL') } catch {}
-    try { vite.kill('SIGKILL') } catch {}
-    try { await new Promise((r) => server.close(r)) } catch {}
-    try { await pool.end() } catch {}
+    try { ws.close() } catch { /* ignore */ }
+    try { browser.kill('SIGKILL') } catch { /* ignore */ }
+    try { vite.kill('SIGKILL') } catch { /* ignore */ }
+    try { await new Promise((r) => server.close(r)) } catch { /* ignore */ }
+    try { await pool.end() } catch { /* ignore */ }
     process.exit(failed ? 1 : 0)
   }
 }

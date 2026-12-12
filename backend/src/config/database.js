@@ -17,11 +17,23 @@ export function buildPool({ connectionString = config.databaseUrl, max = 5 } = {
   return new Pool({
     connectionString,
     max,
+    // Hosted Postgres (Render/Neon) can drop idle sockets; keepalive and
+    // bounded timeouts make stale connections fail fast and recover cleanly.
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
     ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
   })
 }
 
 export const pool = buildPool()
+
+pool.on('error', (err) => {
+  // An idle client in the pool can be terminated by the DB/network after idle
+  // periods. Log it; the next query will acquire a fresh connection.
+  console.error('[db] unexpected idle client error', err.message)
+})
 
 // Checks that the database can be reached. Used by the health endpoint.
 export async function checkDatabase() {

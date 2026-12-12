@@ -28,12 +28,11 @@ function loadTurnstile() {
 export function TurnstileField({ onToken, resetKey }) {
   const containerRef = useRef(null)
   const widgetIdRef = useRef(null)
-  const [status, setStatus] = useState('loading') // loading | ready | error
+  const [status, setStatus] = useState(() => (env.turnstileSiteKey ? 'loading' : 'disabled'))
 
   useEffect(() => {
-    if (!env.turnstileSiteKey) return
+    if (!env.turnstileSiteKey) return undefined
     let cancelled = false
-    setStatus('loading')
     loadTurnstile().then((turnstile) => {
       if (cancelled || !containerRef.current || !turnstile) return
       if (widgetIdRef.current !== null) {
@@ -44,11 +43,11 @@ export function TurnstileField({ onToken, resetKey }) {
       widgetIdRef.current = turnstile.render(containerRef.current, {
         sitekey: env.turnstileSiteKey,
         theme: 'light',
-        callback: (token) => { setStatus('ready'); onToken(token) },
-        'expired-callback': () => { setStatus('ready'); onToken('') },
-        'error-callback': () => { setStatus('error'); onToken('') },
+        callback: (token) => { if (!cancelled) { setStatus('ready'); onToken(token) } },
+        'expired-callback': () => { if (!cancelled) { setStatus('ready'); onToken('') } },
+        'error-callback': () => { if (!cancelled) { setStatus('error'); onToken('') } },
       })
-      setStatus('ready')
+      if (!cancelled) setStatus('ready')
     }).catch(() => {
       if (!cancelled) { setStatus('error'); onToken('') }
     })
